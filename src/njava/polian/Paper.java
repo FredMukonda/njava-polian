@@ -51,6 +51,8 @@ public final class Paper {
             case "ttest" -> new Method("Comparison of two means", a("t = (m_1 - m_0) / (s_1^{2} / n_1 + s_0^{2} / n_0)^{1/2}"), "The symbols m, s and n are the mean, the standard deviation and the number of observations of each group.", a("The observations are independent.", "For a causal reading: the groups are comparable apart from the treatment."), a("angrist"));
             case "heckman" -> new Method("Sample selection model", a("Y_i = X_i \\beta + u_i,   observed if S_i = 1", "S_i = 1 if Z_i \\gamma + v_i > 0"), "The second equation describes which outcomes are observed.", a("The two error terms are jointly normal.", "At least one variable in Z affects selection but not the outcome."), a("heckman", "wooldridge"));
             case "etregress" -> new Method("Endogenous treatment model", a("Y_i = X_i \\beta + \\delta D_i + u_i", "D_i = 1 if Z_i \\gamma + v_i > 0"), "The second equation describes who receives the treatment D.", a("The two error terms are jointly normal.", "At least one variable in Z affects the treatment but not the outcome."), a("heckman", "wooldridge"));
+            case "esr" -> new Method("Endogenous switching regression", a("Y_{1i} = X_i \\beta_1 + e_{1i}   if D_i = 1", "Y_{0i} = X_i \\beta_0 + e_{0i}   if D_i = 0", "D_i = 1 if Z_i \\gamma + u_i > 0", "ATT = E[Y_{1i} - Y_{0i} | D_i = 1]", "ATU = E[Y_{1i} - Y_{0i} | D_i = 0]"), "Each group has its own outcome equation, and the third equation describes who is in which group. The error terms of the outcome equations may be correlated with the error term u, which corrects for selection on unobserved factors.",
+                a("The three error terms are jointly normal.", "At least one variable in Z affects the group but not the outcome.", "The outcome of one person does not depend on the group of another."), a("maddala", "lokshin", "heckman"));
             case "reg" -> new Method("Linear regression", a("Y_i = \\beta_0 + \\beta_1 X_i + u_i"), "Y is the outcome, X contains the explanatory variables and u is the error term.",
                 a("Linearity: the model is linear in the parameters.", "Exogeneity: the error term has mean zero given X, so no omitted factor is related to X.", "No perfect collinearity between the variables in X.", "Constant error variance, or robust standard errors."), a("wooldridge", "angrist"));
             default -> new Method("Empirical model", a("Y_i = \\beta_0 + \\beta_1 X_i + u_i"), "Y is the outcome, X contains the explanatory variables and u is the error term.", a("The error term has mean zero given X.", "The observations are independent, or the standard errors allow for dependence."), a("wooldridge"));
@@ -68,6 +70,8 @@ public final class Paper {
             case "hausman" -> "Hausman, J. A. (1978). Specification tests in econometrics. Econometrica, 46(6), 1251-1271.";
             case "heckman" -> "Heckman, J. J. (1979). Sample selection bias as a specification error. Econometrica, 47(1), 153-161.";
             case "imbens" -> "Imbens, G. W. and Lemieux, T. (2008). Regression discontinuity designs: A guide to practice. Journal of Econometrics, 142(2), 615-635.";
+            case "lokshin" -> "Lokshin, M. and Sajaia, Z. (2004). Maximum likelihood estimation of endogenous switching regression models. Stata Journal, 4(3), 282-289.";
+            case "maddala" -> "Maddala, G. S. (1983). Limited-Dependent and Qualitative Variables in Econometrics. Cambridge University Press.";
             case "mccrary" -> "McCrary, J. (2008). Manipulation of the running variable in the regression discontinuity design: A density test. Journal of Econometrics, 142(2), 698-714.";
             case "rosenbaum" -> "Rosenbaum, P. R. and Rubin, D. B. (1983). The central role of the propensity score in observational studies for causal effects. Biometrika, 70(1), 41-55.";
             case "stockyogo" -> "Stock, J. H. and Yogo, M. (2005). Testing for weak instruments in linear IV regression. In D. W. K. Andrews and J. H. Stock (Eds.), Identification and Inference for Econometric Models. Cambridge University Press.";
@@ -95,7 +99,7 @@ public final class Paper {
     }
     /** An equation for LaTeX. */
     static String eqtx(String x) {
-        String s = x.replace("\\Sigma", "\\sum").replace("TimeAfter", "@@"); for (String c : new String[] {"Time", "Treated", "Post", "ATT", "ATE", "Pr", "exp"}) s = s.replace(c, "\\mathrm{" + c + "}");
+        String s = x.replace("   if ", ",\\quad \\text{if } ").replace("\\Sigma", "\\sum").replace("TimeAfter", "@@"); for (String c : new String[] {"Time", "Treated", "Post", "ATT", "ATU", "ATE", "Pr", "exp"}) s = s.replace(c, "\\mathrm{" + c + "}");
         s = s.replace("@@", "\\mathrm{TimeAfter}"); s = s.replace(",   observed if ", ",\\quad \\text{observed if } ").replace(" 1 if ", " 1 \\text{ if } ").replace(" | ", " \\mid "); return s;
     }
     static String low(String s) { return s.startsWith("IV") ? s : Character.toLowerCase(s.charAt(0)) + s.substring(1); }

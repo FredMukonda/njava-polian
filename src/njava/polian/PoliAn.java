@@ -14,7 +14,7 @@ import java.util.*;
  */
 public final class PoliAn {
     private PoliAn() {}
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
     static final Set<String> FLAGS = Set.of("robust", "twostep", "timeeffects", "att", "clustered", "placebo");
 
     /** Options from pairs: "time", Year, "robust" (alone), "names", "y d t". */
@@ -150,6 +150,14 @@ public final class PoliAn {
         Opts o = opts(a); Opts q = Opts.none(); if (o.has("twostep")) q.set("method", "twostep"); if (o.has("robust")) q.set("vce", "robust"); if (o.has("xnames")) q.set("xnames", o.get("xnames")); if (o.has("znames")) q.set("znames", o.get("znames"));
         String[] L = nm(o, 2, "Y", "D"); PResult r = Selection.etreg(y, X, d, Z, q); r.names = r.names.clone(); r.names[0] = L[1]; return Studies2.generic("etregress", r, "Endogenous treatment model: " + Journal.v(L[0]), L[0] + " = Xb + d*" + L[1] + " + u, " + L[1] + " = 1(Zg + v > 0)");
     }
+    /**
+     * Endogenous switching regression: esr(Y, X, D, Z), where each group (D = 1, D = 0) has its own equation and Z holds the instruments.
+     * Maximum likelihood (Stata's movestay), or "twostep"; "robust"; "cluster", id; "names", "y d x1 x2 z1". Gives ATT, ATU and ATE.
+     */
+    public static Study esr(double[] y, double[][] X, double[] d, double[][] Z, Object... a) { Opts o = opts(a); int n = y.length; int[] k = complete(n, o, y, X, d, Z); if (k.length < n) { y = sub(y, k); X = sub(X, k); d = sub(d, k); Z = sub(Z, k); o = keep(o, n, k); } return noted(Switching.study(y, X, d, Z, o), o); }
+    public static Study esr(double[] y, double[] x, double[] d, double[] z, Object... a) { return esr(y, M.column(x), d, M.column(z), a); }
+    public static Study esr(double[] y, double[][] X, double[] d, double[] z, Object... a) { return esr(y, X, d, M.column(z), a); }
+    public static Study esr(double[] y, double[] x, double[] d, double[][] Z, Object... a) { return esr(y, M.column(x), d, Z, a); }
     /** Costs and benefits of a policy from an estimated effect: policy(res, k, N, value, cost). */
     public static Policy policy(Study s, int k, double N, double value, double cost) { return Policy.of(s.res, k, N, value, cost); }
 
@@ -173,12 +181,13 @@ public final class PoliAn {
             rdd(Y, X, C)  scm(Y, unit, year, 21, 2010)  its(Y, Time, Start, "newey", 4)  logit(Y, X)  probit(Y, X)
             fe(Y, X, id, year)  re(...)  fd(...)  ttest(Y, Group)  ate(Y, D, X)  nnmatch(Y, D, X)  stratify(Y, D, G)
             event(Y, id, t, start)  ddd(Y, T, P, G)  heckman(Y, X, Z, S)  etregress(Y, X, D, Z)  policy(res, 0, N, value, cost)
+            esr(Y, X, D, Z)   endogenous switching regression: an equation for each group; ATT, ATU, ATE; "twostep"
           Results
             res.show()  res.plot()  res.plot("My title")  res.publish("my_results")  res.latex("my_results")  res.table()
             res.paper("my_paper", "title", "My title", "author", "My name")  paper("my_paper", res1, res2)  compare(res1, res2)
             res.b  res.se  res.p  res.ci  res.names  res.fitted  res.residuals  res.score  res.res (the model)  res.synth (scm)
           Building blocks: Reg.ols, Reg.test, Reg.diag, Binary.logit, Effects.ate/match/psmatch, Panel.panel/did/event,
-            Iv.iv, Selection.heckman/etreg, Rd.rd/rdbw/rddens, Scm.scm, Dag.of(...).adjust("x", "y"), SimData.of("rct")
+            Iv.iv, Selection.heckman/etreg, Switching.esr, Rd.rd/rdbw/rddens, Scm.scm, Dag.of(...).adjust("x", "y"), SimData.of("rct")
         """);
     }
 }

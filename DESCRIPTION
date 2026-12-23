@@ -1,7 +1,7 @@
 Package: polian
-Version: 1.0.0
+Version: 1.1.0
 Title: PoliAn: policy analysis and causal inference (SciPoly port)
-Description: Path diagrams, potential outcomes, regression with robust, clustered and Newey-West errors, difference-in-differences, event studies, matching and propensity scores, IPW and doubly robust effects, instrumental variables, regression discontinuity, synthetic control, interrupted time series, logit and probit, panel data and Heckman selection, each with tests of its assumptions, graphs, and Word, LaTeX and full-paper output.
+Description: Path diagrams, potential outcomes, regression with robust, clustered and Newey-West errors, difference-in-differences, event studies, matching and propensity scores, IPW and doubly robust effects, instrumental variables, regression discontinuity, synthetic control, interrupted time series, logit and probit, panel data, Heckman selection and endogenous switching regression, each with tests of its assumptions, graphs, and Word, LaTeX and full-paper output.
 Author: NJava project
 NJava: >= 2.0.0
 Depends: 

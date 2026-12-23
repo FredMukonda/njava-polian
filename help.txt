@@ -3,5 +3,6 @@
     Study res = did(Y, Treated, Post, "time", Year, "unit", City, "names", "Employment Treated Post");
     psm(Y, D, X)  iv(Y, X, Z, W)  rdd(Y, X, 80)  scm(Y, unit, year, 21, 2010)  its(Y, Time, 51, "newey", 4)  reg(Y, X)
     logit(Y, X)  fe(Y, X, id, year)  re  fd  ttest(Y, G)  ate  nnmatch  stratify  event  ddd  heckman  etregress
+    esr(Y, X, D, Z)   endogenous switching regression (ML; "twostep", "robust", "cluster", id): an equation for each group; ATT, ATU, ATE
     res.show()  res.plot("My title")  res.publish("my_results")  res.latex("my_results")  res.paper("my_paper", "title", "...")
     PoliAn.guide()  Dag.of("D -> Y; X -> D; X -> Y").adjust("D", "Y")  SimData.of("simpson")   see polian_*.jsh
