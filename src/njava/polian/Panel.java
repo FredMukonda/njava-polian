@@ -12,50 +12,51 @@ public final class Panel {
 
     /** Pooled, fixed effects ("fe", default), random effects ("re"), between ("be") or first differences ("fd"). */
     public static PResult panel(double[] y, double[][] X, double[] id, double[] t, Opts opts) {
-        opts = Opts.or(opts); Reg.check(y, "y"); Reg.check(X, "X"); int n = y.length; String md = opts.str("model", "fe");
+        opts = Opts.or(opts); Reg.check(y, "y"); Reg.check(X, "X"); int n = y.length; String md = opts.str("model", "fe"); double[] wt = Wt.of(opts, n);
+        if (wt != null && !md.equals("fe") && !md.equals("pooled")) throw new IllegalArgumentException("PoliAn panel: weights work with fixed effects (fe) and pooled OLS only.");
         String[] nm = Reg.names(opts, M.cols(X), "x"); int[] g = M.gid(id); int G = Reg.max(g) + 1; double[] ut = M.unique(t); int[] tt = M.gid(t);
         Set<Long> cells = new HashSet<>(); for (int i = 0; i < n; i++) cells.add((long) g[i] * (ut.length + 1) + tt[i]);
         if (cells.size() < n) throw new IllegalArgumentException("PoliAn panel: repeated time periods within a unit.");
-        double level = opts.dbl("level", 0.95); String vt = opts.str("vce", "ols"); if (opts.has("cluster")) vt = "cluster";
+        double level = opts.dbl("level", 0.95); String vt = opts.str("vce", "ols"); if (opts.has("cluster") || (wt != null && vt.equals("ols"))) vt = "cluster";
         double[] cl = new double[n]; for (int i = 0; i < n; i++) cl[i] = g[i] + 1; if (opts.has("cluster")) cl = opts.vec("cluster");
         if (opts.bool("time", false)) {
             double[][] Dt = new double[n][ut.length - 1]; String[] tn = new String[ut.length - 1];
             for (int j = 1; j < ut.length; j++) { tn[j - 1] = "t=" + Effects.g(ut[j]); for (int i = 0; i < n; i++) Dt[i][j - 1] = tt[i] == j ? 1 : 0; }
             X = M.hcat(X, Dt); nm = Reg.append(nm, tn);
         }
-        double[] T = new double[G]; for (int v : g) T[v]++; int k = M.cols(X);
+        double[] T = new double[G], w1 = Wt.orOnes(wt, n), Tw = new double[G]; for (int i = 0; i < n; i++) { T[g[i]]++; Tw[g[i]] += w1[i]; } int k = M.cols(X);
         double[] ym = new double[G]; double[][] Xm = new double[G][k];
-        for (int i = 0; i < n; i++) { ym[g[i]] += y[i]; for (int j = 0; j < k; j++) Xm[g[i]][j] += X[i][j]; }
-        for (int a = 0; a < G; a++) { ym[a] /= T[a]; for (int j = 0; j < k; j++) Xm[a][j] /= T[a]; }
+        for (int i = 0; i < n; i++) { ym[g[i]] += w1[i] * y[i]; for (int j = 0; j < k; j++) Xm[g[i]][j] += w1[i] * X[i][j]; }
+        for (int a = 0; a < G; a++) { ym[a] /= Tw[a]; for (int j = 0; j < k; j++) Xm[a][j] /= Tw[a]; }
         List<String[]> ex = new ArrayList<>(); PResult r; PResult fw = null; double dfe = 0, s2e = 0; int[] kk = null; double[][] Xd = null; List<String> dr = new ArrayList<>();
         if (md.equals("fe") || md.equals("re")) {
-            double my = M.mean(y); double[] mX = M.colMeans(X); double[] yw = new double[n]; double[][] Xw = new double[n][k]; Xd = new double[n][k];
+            double my = Wt.mean(y, wt); double[] mX = M.colMeans(wt == null ? X : M.mulRows(X, wt)); double[] yw = new double[n]; double[][] Xw = new double[n][k]; Xd = new double[n][k];
             for (int i = 0; i < n; i++) { yw[i] = y[i] - ym[g[i]] + my; for (int j = 0; j < k; j++) { Xd[i][j] = X[i][j] - Xm[g[i]][j]; Xw[i][j] = Xd[i][j] + mX[j]; } }
             List<Integer> kl = new ArrayList<>();
             for (int j : M.keep(Xd)) if (M.norm(M.col(Xd, j)) > 1e-8 * M.norm(M.col(X, j))) kl.add(j);
             kk = kl.stream().mapToInt(Integer::intValue).toArray(); for (int j = 0; j < k; j++) if (!kl.contains(j)) dr.add(nm[j]);
             int kw = kk.length; if (kw == 0) throw new IllegalArgumentException("PoliAn panel: no regressor varies within units.");
             String[] nk = new String[kw]; for (int a = 0; a < kw; a++) nk[a] = nm[kk[a]];
-            fw = Reg.ols(yw, M.cols(Xw, kk), Opts.of("names", nk, "vce", "ols", "level", level)); dfe = n - G - kw; s2e = M.dot(fw.e, fw.e) / dfe;
+            fw = Reg.ols(yw, M.cols(Xw, kk), Opts.of("names", nk, "vce", "ols", "level", level, "weights", wt)); dfe = n - G - kw; s2e = M.dot(fw.e, fw.e) / dfe;
         }
         switch (md) {
             case "fe" -> {
                 int kw = kk.length; PResult q;
                 if (vt.equals("ols")) { q = PResult.of("sp_panel", "", fw.b, M.scale(fw.V, fw.df / dfe), dfe, fw.names, n, level); }
                 else {
-                    double[] yw = M.add(M.sub(y, M.rowsOf(ym, g)), M.fill(n, M.mean(y))); double[] mX = M.colMeans(X); double[][] Xw = new double[n][kw];
+                    double[] yw = M.add(M.sub(y, M.rowsOf(ym, g)), M.fill(n, Wt.mean(y, wt))); double[] mX = M.colMeans(wt == null ? X : M.mulRows(X, wt)); double[][] Xw = new double[n][kw];
                     for (int i = 0; i < n; i++) for (int a = 0; a < kw; a++) Xw[i][a] = Xd[i][kk[a]] + mX[kk[a]];
-                    Opts fo = Opts.of("names", Arrays.copyOf(fw.names, kw), "vce", vt, "level", level); if (vt.equals("cluster")) fo.set("cluster", cl);
+                    Opts fo = Opts.of("names", Arrays.copyOf(fw.names, kw), "vce", vt, "level", level, "weights", wt); if (vt.equals("cluster")) fo.set("cluster", cl);
                     PResult rr = Reg.ols(yw, Xw, fo); double a = vt.equals("cluster") ? 1 : rr.df / dfe; double df = vt.equals("cluster") ? rr.df : dfe;
                     q = PResult.of("sp_panel", "", rr.b, M.scale(rr.V, a), df, rr.names, n, level);
                 }
                 double[] bw = Arrays.copyOf(fw.b, kw); double cons = fw.b[fw.b.length - 1]; double[] al = new double[G];
                 for (int a = 0; a < G; a++) { double s = ym[a] - cons; for (int j = 0; j < kw; j++) s -= Xm[a][kk[j]] * bw[j]; al[a] = s; }
                 PResult p = Reg.ols(y, M.cols(X, kk)); double Fu = ((M.dot(p.e, p.e) - M.dot(fw.e, fw.e)) / (G - 1)) / s2e; double Q = Dist.fUpper(Math.max(Fu, 0), G - 1, dfe);
-                r = q; r.r2 = fw.r2; r.put("alpha", al); double su = M.stdev(al); r.put("sigma_e", Math.sqrt(s2e)); r.put("sigma_u", su); r.put("rho", su * su / (su * su + s2e)); r.put("Fu", Fu); r.put("Fup", Q); r.put("s2e", s2e);
+                r = q; r.r2 = fw.r2; r.put("alpha", al); if (wt == null) { double su = M.stdev(al); r.put("sigma_e", Math.sqrt(s2e)); r.put("sigma_u", su); r.put("rho", su * su / (su * su + s2e)); r.put("Fu", Fu); r.put("Fup", Q); r.put("s2e", s2e); }
                 double[] e = new double[n]; for (int i = 0; i < n; i++) { double s = y[i] - ym[g[i]]; for (int j = 0; j < kw; j++) s -= Xd[i][kk[j]] * r.b[j]; e[i] = s; } r.e = e;
                 r.title = "Fixed effects (within) regression"; if (!dr.isEmpty()) r.notes.add("Dropped (no variation within units, or collinear): " + String.join(", ", dr));
-                ex.add(new String[] {"Within R-squared", String.format(Locale.ROOT, "%.4f", fw.r2)}); ex.add(new String[] {"F test: all unit effects zero", String.format(Locale.ROOT, "%.3f (p = %.4f)", Fu, Q)});
+                ex.add(new String[] {"Within R-squared", String.format(Locale.ROOT, "%.4f", fw.r2)}); if (wt == null) ex.add(new String[] {"F test: all unit effects zero", String.format(Locale.ROOT, "%.3f (p = %.4f)", Fu, Q)});
             }
             case "re" -> {
                 PResult bt = Reg.ols(ym, Xm); int kb = bt.b.length; double sT = 0; for (double v : T) sT += 1 / v; double Th = G / sT;
@@ -69,7 +70,7 @@ public final class Panel {
                 r.X = Xs; r.e = rr.e; r.y = ys;
                 ex.add(new String[] {"Theta (smallest, largest)", String.format(Locale.ROOT, "%.4f, %.4f", M.min(th), M.max(th))});
             }
-            case "pooled" -> { Opts o = Opts.of("level", level, "vce", vt, "names", nm); if (vt.equals("cluster")) o.set("cluster", cl); r = Reg.ols(y, X, o); r.title = "Pooled OLS regression"; }
+            case "pooled" -> { Opts o = Opts.of("level", level, "vce", vt, "names", nm, "weights", wt); if (vt.equals("cluster")) o.set("cluster", cl); r = Reg.ols(y, X, o); r.title = "Pooled OLS regression"; }
             case "be" -> { Opts o = Opts.of("level", level, "vce", vt.equals("cluster") ? "ols" : vt, "names", nm); r = Reg.ols(ym, Xm, o); r.title = "Between regression (unit means)"; }
             case "fd" -> {
                 Integer[] s = new Integer[n]; for (int i = 0; i < n; i++) s[i] = i; final int m1 = ut.length + 1;
@@ -114,8 +115,8 @@ public final class Panel {
     public static PResult did(double[] y, double[] treat, double[] post, double[][] X, Opts opts) {
         opts = Opts.or(opts); int n = y.length;
         for (int i = 0; i < n; i++) if ((treat[i] != 0 && treat[i] != 1) || (post[i] != 0 && post[i] != 1)) throw new IllegalArgumentException("PoliAn did: treat and post must be 0 or 1.");
-        int kx = X == null ? 0 : M.cols(X); String[] nx = Reg.names(opts, kx, "x"); double[][] m = new double[2][2];
-        for (int a = 0; a <= 1; a++) for (int b = 0; b <= 1; b++) { double s = 0; int c = 0; for (int i = 0; i < n; i++) if (treat[i] == a && post[i] == b) { s += y[i]; c++; } if (c == 0) throw new IllegalArgumentException("PoliAn did: a group-period cell is empty."); m[a][b] = s / c; }
+        int kx = X == null ? 0 : M.cols(X); String[] nx = Reg.names(opts, kx, "x"); double[][] m = new double[2][2]; double[] w1 = Wt.orOnes(Wt.of(opts, n), n);
+        for (int a = 0; a <= 1; a++) for (int b = 0; b <= 1; b++) { double s = 0, c = 0; for (int i = 0; i < n; i++) if (treat[i] == a && post[i] == b) { s += w1[i] * y[i]; c += w1[i]; } if (c == 0) throw new IllegalArgumentException("PoliAn did: a group-period cell is empty."); m[a][b] = s / c; }
         double[][] Z = new double[n][3]; for (int i = 0; i < n; i++) { Z[i][0] = treat[i] * post[i]; Z[i][1] = treat[i]; Z[i][2] = post[i]; }
         Opts o = opts.copy().set("names", Reg.append(new String[] {"DID", "treat", "post"}, nx));
         PResult r = Reg.ols(y, M.hcat(Z, X), o); r.cmd = "sp_did"; r.title = "Difference-in-differences"; r.put("means", m);
@@ -136,7 +137,7 @@ public final class Panel {
     /** Event study with unit and period effects; the period before the start is the reference. */
     public static PResult event(double[] y, double[] id, double[] t, double[] start, Opts opts) {
         opts = Opts.or(opts); int n = y.length; boolean[] nev = new boolean[n]; double[] rel = new double[n]; double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY; boolean any = false;
-        for (int i = 0; i < n; i++) { nev[i] = Double.isInfinite(start[i]) || start[i] == 0; rel[i] = nev[i] ? -1 : t[i] - start[i]; if (!nev[i]) { any = true; lo = Math.min(lo, rel[i]); hi = Math.max(hi, rel[i]); } }
+        for (int i = 0; i < n; i++) { nev[i] = Double.isNaN(start[i]) || Double.isInfinite(start[i]) || start[i] == 0; rel[i] = nev[i] ? -1 : t[i] - start[i]; if (!nev[i]) { any = true; lo = Math.min(lo, rel[i]); hi = Math.max(hi, rel[i]); } }
         if (!any) throw new IllegalArgumentException("PoliAn event: no treated unit.");
         if (opts.has("window")) { double[] w = opts.vec("window"); lo = Math.max(lo, w[0]); hi = Math.min(hi, w[1]); }
         double[] R = new double[n]; for (int i = 0; i < n; i++) R[i] = nev[i] ? -1 : Math.max(Math.min(rel[i], hi), lo);
@@ -149,7 +150,7 @@ public final class Panel {
         double[][] X = opts.mat("x"); double level = opts.dbl("level", 0.95);
         double[] clu; if (opts.has("cluster")) clu = opts.vec("cluster"); else { int[] gi = M.gid(id); clu = new double[n]; for (int i = 0; i < n; i++) clu[i] = gi[i] + 1; }
         String[] names = nm.toArray(new String[0]); if (X != null) { String[] xn = new String[M.cols(X)]; for (int j = 0; j < xn.length; j++) xn[j] = "x" + (j + 1); names = Reg.append(names, xn); }
-        PResult f = panel(y, M.hcat(Dm, X), id, t, Opts.of("time", true, "vce", "cluster", "cluster", clu, "level", level, "names", names));
+        PResult f = panel(y, M.hcat(Dm, X), id, t, Opts.of("time", true, "vce", "cluster", "cluster", clu, "level", level, "names", names, "weights", opts.get("weights")));
         int K = nm.size(); int[] j = new int[K];
         for (int i = 0; i < K; i++) { j[i] = f.index(nm.get(i)); if (j[i] < 0) throw new IllegalArgumentException("PoliAn event: not every period effect is identified. A never-treated group or a shorter window is needed."); }
         PResult r = PResult.of("sp_event", "Event study with unit and period effects", M.rowsOf(f.b, j), M.sub(f.V, j, j), f.df, nm.toArray(new String[0]), f.n, level);

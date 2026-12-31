@@ -28,6 +28,8 @@ public final class Study {
     // the main estimates, as in Scipoly's res.names, res.b, ...
     public String[] names; public double[] b, se, t, p; public double[][] ci;
     public double[] fitted, residuals, score;
+    /** The sampling weights, scaled to mean 1; null if there are none. The descriptive statistics use them. */
+    public double[] wt;
 
     Study(String cmd, Journal j, PResult r) {
         this.cmd = cmd; journal = j; res = r;

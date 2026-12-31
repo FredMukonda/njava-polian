@@ -2,7 +2,7 @@
 
 **PoliAn: policy analysis and causal inference (SciPoly port)**, a package for [NJava](https://github.com/FredMukonda), the pure-Java econometrics platform.
 
-Path diagrams, potential outcomes, regression with robust, clustered and Newey-West errors, difference-in-differences, event studies, matching and propensity scores, IPW and doubly robust effects, instrumental variables, regression discontinuity, synthetic control, interrupted time series, logit and probit, panel data, Heckman selection and endogenous switching regression, each with tests of its assumptions, graphs, and Word, LaTeX and full-paper output.
+Path diagrams, potential outcomes, regression with robust, clustered and Newey-West errors, difference-in-differences, event studies, matching and propensity scores, IPW and doubly robust effects, instrumental variables, regression discontinuity, synthetic control, interrupted time series, logit and probit, panel data, Heckman selection and endogenous switching regression, with sampling weights and clusters for survey data, each with tests of its assumptions, graphs, and Word, LaTeX and full-paper output.
 
 ## Install
 
@@ -24,6 +24,7 @@ Later: `update("polian")`, `uninstall("polian")`, `packageHelp("polian")`.
 - `polian_psm`: open it with `/open library/polian/examples/polian_psm.jsh`
 - `polian_rdd`: open it with `/open library/polian/examples/polian_rdd.jsh`
 - `polian_scm_its`: open it with `/open library/polian/examples/polian_scm_its.jsh`
+- `polian_weights`: open it with `/open library/polian/examples/polian_weights.jsh`
 
 ## Policy analysis and causal inference: PoliAn (njava.polian)
 
@@ -51,7 +52,29 @@ Options are name-value pairs: "robust", "cluster", g, "newey", 4, "weights", w, 
 "unit", id, "h", 3, "fuzzy", d, "method", "kernel", "names", "y x1 x2". Rows with missing values are dropped
 with a note. The estimators match SciPoly's reference values (statsmodels, linearmodels, rdrobust formulas and
 Stata-published examples): 109 of 109 checks.
-Examples (examples/jshell): `polian_basics`, `polian_did`, `polian_psm`, `polian_iv`, `polian_esr`, `polian_rdd`, `polian_scm_its`.
+Examples (examples/jshell): `polian_basics`, `polian_did`, `polian_psm`, `polian_iv`, `polian_esr`, `polian_rdd`, `polian_scm_its`, `polian_weights`.
+
+### Survey data: sampling weights and clusters (1.2.0)
+
+`"weights", w` makes the results describe the population, and `"cluster", id` allows for people interviewed in the same area.
+
+| Model | weights | cluster |
+| --- | --- | --- |
+| `reg` `logit` `probit` `iv` `ttest` `ate` `did` `ddd` `event` `fe` | yes | yes |
+| `heckman` `etregress` `esr` (maximum likelihood, not `"twostep"`) | yes | yes |
+| `psm` with `"method", "kernel"` or `"radius"` | yes | yes (bootstrap of whole clusters) |
+| `psm` with nearest neighbours, `nnmatch`, `stratify` | yes | no |
+| `re` `fd` | no | yes |
+| `rdd` `scm` `its` | no | no |
+
+- A model that cannot use an option stops with a message. Before 1.2.0 most models ignored weights in silence.
+- Standard errors with weights are robust, or clustered. Tests that need a simple random sample (Breusch-Pagan, Hosmer-Lemeshow,
+  Hausman, Rosenbaum bounds ...) are left out of weighted tables; descriptive statistics and graphs use the weights.
+- Rows with a zero or missing weight are dropped, with a note. There is no option for strata: leaving strata out usually makes
+  the standard errors a little too large.
+- Corrected in 1.2.0: `reg` and `did` with `"cluster"` together with `"weights"` or `"robust"` gave robust, not clustered,
+  standard errors (`did` labelled them as clustered). Results made that way should be run again; the coefficients do not change.
+  `ddd` ignored `"robust"`, and `heckman` and `etregress` ignored `"cluster"`.
 
 ## For the author: changing the package
 

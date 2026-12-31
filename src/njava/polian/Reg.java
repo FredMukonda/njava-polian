@@ -88,8 +88,7 @@ public final class Reg {
         int k = M.cols(X); if (n <= k) throw new IllegalArgumentException("PoliAn: more coefficients than observations.");
         double[] ys = y.clone(); double[][] Xs = X; double[] wt = M.ones(n);
         if (o.has("weights")) {
-            wt = o.vec("weights").clone(); for (double w : wt) if (w < 0) throw new IllegalArgumentException("PoliAn: weights must not be negative.");
-            double mw = M.mean(wt); double[] sw = new double[n]; for (int i = 0; i < n; i++) { wt[i] /= mw; sw[i] = Math.sqrt(wt[i]); ys[i] = y[i] * sw[i]; }
+            wt = Wt.of(o, n); double[] sw = Wt.sqrt(wt); ys = M.times(y, sw);
             Xs = M.mulRows(X, sw);
         }
         double[][] B = M.inv(M.tmul(Xs, Xs)); double[] b = M.solve(Xs, ys); double[] e = M.sub(ys, M.mul(Xs, b));

@@ -24,11 +24,11 @@ public final class Switching {
 
     /** The data on a common scale: y divided by its spread, the regressors centred and divided by theirs, constants last. */
     private static final class Data {
-        double[] y, d; double[][] X, Z; int n, k, m, n1, n0, q; double sy; double[] mx, sx, mz, sz;
-        Data(double[] y0, double[][] X0, double[] d0, double[][] Z0) {
+        double[] y, d; double[][] X, Z; int n, k, m, n1, n0, q; double sy, w1, w0; double[] w; double[] mx, sx, mz, sz;
+        Data(double[] y0, double[][] X0, double[] d0, double[][] Z0, double[] wt) {
             n = y0.length; d = d0; sy = M.stdev(y0); if (!(sy > 0)) throw new IllegalArgumentException("PoliAn esr: the outcome does not vary.");
             y = M.scale(y0, 1 / sy); k = ncol(X0) + 1; m = M.cols(Z0) + 1; mx = new double[k - 1]; sx = new double[k - 1]; mz = new double[m - 1]; sz = new double[m - 1];
-            X = std(X0, k, mx, sx); Z = std(Z0, m, mz, sz); for (double v : d) if (v == 1) n1++; n0 = n - n1; q = 2 * k + m + 4;
+            X = std(X0, k, mx, sx); Z = std(Z0, m, mz, sz); w = Wt.orOnes(wt, n); for (int i = 0; i < n; i++) if (d[i] == 1) { n1++; w1 += w[i]; } else w0 += w[i]; n0 = n - n1; q = 2 * k + m + 4;
         }
         double[][] std(double[][] A, int c, double[] mean, double[] sd) {
             double[][] B = new double[n][c]; for (int i = 0; i < n; i++) B[i][c - 1] = 1;
@@ -48,11 +48,12 @@ public final class Switching {
             boolean one = D.d[i] == 1; int o = one ? 0 : k, w = one ? 0 : 1; double q = one ? 1 : -1, zg = 0, xb = 0;
             for (int j = 0; j < m; j++) zg += D.Z[i][j] * th[2 * k + j]; for (int j = 0; j < k; j++) xb += D.X[i][j] * th[o + j];
             double ls = th[2 * k + m + w], s = Math.exp(ls), a = th[2 * k + m + 2 + w], r = Math.tanh(a), c = 1 / Math.cosh(a), e = (D.y[i] - xb) / s, h = q * (zg + r * e) / c;
-            ll += Dist.lnpnorm(h) - 0.5 * e * e - ls - L2PI;
+            ll += D.w[i] * (Dist.lnpnorm(h) - 0.5 * e * e - ls - L2PI);
             if (S != null) {
                 double l = mills(h), de = l * q * r / c - e; double[] t = S[i]; Arrays.fill(t, 0);
                 for (int j = 0; j < k; j++) t[o + j] = -de * D.X[i][j] / s; for (int j = 0; j < m; j++) t[2 * k + j] = l * q / c * D.Z[i][j];
                 t[2 * k + m + w] = -e * de - 1; t[2 * k + m + 2 + w] = l * q * (e + r * zg) / c;
+                if (D.w[i] != 1) for (int j = 0; j < t.length; j++) t[j] *= D.w[i];
             }
         }
         return ll;
@@ -100,7 +101,7 @@ public final class Switching {
     }
     /** ATT, ATU, ATE. */
     private static double[] means(double[][] C, Data D) {
-        double[] e = new double[3]; for (int i = 0; i < D.n; i++) { double g = C[i][0] - C[i][1]; if (D.d[i] == 1) e[0] += g / D.n1; else e[1] += g / D.n0; e[2] += C[i][2] / D.n; } return e;
+        double[] e = new double[3]; for (int i = 0; i < D.n; i++) { double g = C[i][0] - C[i][1]; if (D.d[i] == 1) e[0] += D.w[i] * g / D.w1; else e[1] += D.w[i] * g / D.w0; e[2] += D.w[i] * C[i][2] / D.n; } return e;
     }
     private static double[][] jacobian(double[] th, Data D, boolean ml) {
         double[][] J = null;
@@ -121,8 +122,8 @@ public final class Switching {
         opts = Opts.or(opts); int n = y.length, kx = ncol(X); if (kx == 0) X = null;
         if (d.length != n || (X != null && X.length != n) || (Z != null && Z.length != n)) throw new IllegalArgumentException("PoliAn esr: Y, X, D and Z must have the same number of rows.");
         Reg.check(y, "Y"); Reg.check(X, "X"); Reg.check(d, "D"); Reg.check(Z, "Z");
-        if (opts.has("weights")) throw new IllegalArgumentException("PoliAn esr: weights are not available for this model.");
         String meth = opts.str("method", "ml"); if (!meth.equals("ml") && !meth.equals("twostep")) throw new IllegalArgumentException("PoliAn esr: the method must be ml or twostep.");
+        double[] wt = Wt.of(opts, n); if (wt != null && meth.equals("twostep")) throw new IllegalArgumentException("PoliAn esr: \"weights\" is not available with \"twostep\". Leave out \"twostep\" to use maximum likelihood.");
         int n1 = 0; for (double v : d) { if (v != 0 && v != 1) throw new IllegalArgumentException("PoliAn esr: D must be 0 or 1 (1 = in regime 1)."); if (v == 1) n1++; }
         if (n1 == 0 || n1 == n) throw new IllegalArgumentException("PoliAn esr: D must have both 0 and 1.");
         String[] nx = nms(opts, "xnames", kx, "x"), nz = nms(opts, "znames", ncol(Z), "z"); String dn = opts.has("dname") ? String.valueOf(opts.get("dname")) : "D"; List<String> notes = new ArrayList<>();
@@ -134,7 +135,7 @@ public final class Switching {
         double[][] A = M.hcat(M.column(M.ones(n)), X, Z); int[] kp = M.keep(A); List<Integer> iv = new ArrayList<>(); List<String> sn = new ArrayList<>(Arrays.asList(nx)); for (int j : kp) if (j > kx) { iv.add(j); sn.add(nz[j - kx - 1]); }
         double[][] W = M.cols(A, java.util.stream.IntStream.concat(java.util.stream.IntStream.rangeClosed(1, kx), iv.stream().mapToInt(Integer::intValue)).toArray());
         if (M.cols(W) == 0) throw new IllegalArgumentException("PoliAn esr: give at least one variable that explains " + dn + ".");
-        Data D = new Data(y, X, d, W); PResult p = Binary.probit(d, W); int k = D.k, m = D.m;
+        Data D = new Data(y, X, d, W, wt); PResult p = Binary.probit(d, W); int k = D.k, m = D.m;
         // the probit on the scaled data, and the two steps
         double[] g = new double[m]; g[m - 1] = p.b[m - 1]; for (int j = 0; j < m - 1; j++) { g[j] = p.b[j] * D.sz[j]; g[m - 1] += p.b[j] * D.mz[j]; }
         double[] zg = M.mul(D.Z, g), lam = new double[n], dl = new double[n]; for (int i = 0; i < n; i++) { lam[i] = d[i] == 1 ? mills(zg[i]) : -mills(-zg[i]); dl[i] = lam[i] * (lam[i] + zg[i]); }
@@ -156,7 +157,7 @@ public final class Switching {
             for (int s = 0; s < st.length; s++) { if (s >= 2 && best != null) break; double[] t = base.clone(); t[D.q - 2] = st[s][0]; t[D.q - 1] = st[s][1]; Fit f = maximise(t, D); if (f != null && (best == null || f.ll > best.ll + 1e-6)) best = f; }
             if (best == null) throw new IllegalArgumentException("PoliAn esr: the likelihood did not converge (a correlation may be going to 1 or -1). Try \"twostep\", or a stronger instrument.");
             th = best.th; ll = best.ll - n * Math.log(D.sy); V = M.inv(M.scale(best.H, -1)); se = "Observed information";
-            if (opts.has("cluster") || !opts.str("vce", "oim").equals("oim")) { double[][] S = new double[n][D.q]; loglik(th, D, S); R = M.mul(S, V); se = null; }
+            if (opts.has("cluster") || wt != null || !opts.str("vce", "oim").equals("oim")) { double[][] S = new double[n][D.q]; loglik(th, D, S); R = M.mul(S, V); se = null; }
         } else { th = ts; V = null; se = null; }
         if (se == null) {
             double[][] U = R; double a = (double) n / (n - 1); se = "Robust"; if (opts.has("cluster")) { int[] id = M.gid(opts.vec("cluster")); int G = Reg.max(id) + 1; if (G < 2) throw new IllegalArgumentException("PoliAn esr: at least two clusters are needed."); U = M.gsum(R, id, G); a = (double) G / (G - 1); se = "Cluster-robust (" + G + " clusters)"; }
@@ -183,7 +184,7 @@ public final class Switching {
             // on the scale of atanh(rho) for maximum likelihood, of the selection terms for two steps
             int q = th.length; double[] a = {th[q - 2], th[q - 1]}; double[][] v = {{V[q - 2][q - 2], V[q - 2][q - 1]}, {V[q - 1][q - 2], V[q - 1][q - 1]}}; double w = M.dot(a, M.mul(M.inv(v), a)); r.put("independence", new double[] {w, 2, Dist.chi2Upper(w, 2)}); r.put("indepname", "Wald");
         }
-        r.info("Observations (" + dn + " = 1)", fmt("%d (%d)", n, n1)); if (ml) r.info("Log likelihood", fmt("%.4f", ll)); double[] in = r.vec("independence");
+        r.info("Observations (" + dn + " = 1)", fmt("%d (%d)", n, n1)); if (ml) r.info(wt == null ? "Log likelihood" : "Log pseudolikelihood", fmt("%.4f", ll)); double[] in = r.vec("independence");
         r.info("Test of no selection: both correlations are zero", fmt("chi2(2) = %.3f, p = %.4f", in[0], in[2])); r.info("Standard errors", se);
         if (iv.isEmpty()) notes.add("Z adds nothing to X, so the model has no instrument: it is identified only by the assumption of normal errors.");
         r.notes.addAll(notes); return r;
@@ -201,7 +202,7 @@ public final class Switching {
     static Study study(double[] y, double[][] X, double[] d, double[][] Z, Opts o) {
         int kx = ncol(X), kz = ncol(Z), n = y.length; String[] L = labels(o, 2, "Y", "D"); String yn = L[0], dn = L[1];   // names: "y d", then the X and the Z if you like
         if (L.length > 2 && L.length != 2 + kx + kz && L.length != 2 + kx) throw new IllegalArgumentException("PoliAn esr: names needs the outcome and the group, or also the " + kx + " X and the " + kz + " Z variables, in this order: \"y d x1 z1\".");
-        Opts q = Opts.of("dname", dn); if (o.has("twostep")) { if (o.bool("twostep", true)) q.set("method", "twostep"); } else if (o.has("method")) q.set("method", o.get("method")); if (o.has("robust") && o.bool("robust", true)) q.set("vce", "robust"); if (o.has("cluster")) q.set("cluster", o.get("cluster")); if (o.has("weights")) q.set("weights", 1);
+        Opts q = Opts.of("dname", dn); if (o.has("twostep")) { if (o.bool("twostep", true)) q.set("method", "twostep"); } else if (o.has("method")) q.set("method", o.get("method")); if (o.has("robust") && o.bool("robust", true)) q.set("vce", "robust"); if (o.has("cluster")) q.set("cluster", o.get("cluster")); double[] wt = Wt.of(o, n); if (wt != null) q.set("weights", wt);
         if (o.has("xnames")) q.set("xnames", o.get("xnames")); else if (L.length > 2) q.set("xnames", range(L, 2, 2 + kx)); if (o.has("znames")) q.set("znames", o.get("znames")); else if (L.length == 2 + kx + kz && kz > 0 && L.length > 2) q.set("znames", range(L, 2 + kx, L.length));
         PResult r = esr(y, X, d, Z, q); boolean ml = r.get("method").equals("ml"); int k = kx + 1, s0 = 3 + 2 * k, ne = ml ? 4 : 2, e0 = r.b.length - ne, m = e0 - s0; String dv = Journal.v(dn);
         List<Journal.Col> C = new ArrayList<>(); int n1 = 0; for (double v : d) if (v == 1) n1++;
@@ -210,9 +211,9 @@ public final class Switching {
         String xs = String.join(", ", xn), eq = yn + " = a1 + X*b1 + e1 if " + dn + " = 1\n" + yn + " = a0 + X*b0 + e0 if " + dn + " = 0\n" + dn + " = 1 if g0 + Z*g + u > 0" + (kx > 0 ? "\nX: " + xs : "") + "\nZ: " + String.join(", ", zn);
         Journal P = new Journal("Endogenous switching regression" + (ml ? "" : " (two-step)") + ": " + Journal.v(yn), eq);
         // the effects
-        double[] y1 = r.vec("y1"), y0 = r.vec("y0"); int[] a1 = where(d, v -> v == 1), a0 = where(d, v -> v == 0); double[] E1 = {mean(y1, a1), mean(y1, a0)}, E0 = {mean(y0, a1), mean(y0, a0)};
+        double[] y1 = r.vec("y1"), y0 = r.vec("y0"); int[] a1 = where(d, v -> v == 1), a0 = where(d, v -> v == 0); double[] E1 = {mean(y1, wt, a1), mean(y1, wt, a0)}, E0 = {mean(y0, wt, a1), mean(y0, wt, a0)};
         // everyone: the average of X*b1 and X*b0, without the selection terms
-        double[] xb = {r.b[3 + kx], r.b[3 + k + kx]}; for (int j = 0; j < kx; j++) { double mj = M.mean(M.col(X, j)); xb[0] += r.b[3 + j] * mj; xb[1] += r.b[3 + k + j] * mj; }
+        double[] xb = {r.b[3 + kx], r.b[3 + k + kx]}; for (int j = 0; j < kx; j++) { double mj = Wt.mean(M.col(X, j), wt); xb[0] += r.b[3 + j] * mj; xb[1] += r.b[3 + k + j] * mj; }
         List<String[]> T = new ArrayList<>(); T.add(new String[] {"Average for", "If " + dv + "=1", "If " + dv + "=0", "Effect", "Std. error", "95% conf. interval", "p-value"}); String[] who = {dv + "=1 (ATT)", dv + "=0 (ATU)", "Everyone (ATE)"};
         for (int i = 0; i < 3; i++) T.add(new String[] {who[i], Journal.f(i == 2 ? xb[0] : E1[i]), Journal.f(i == 2 ? xb[1] : E0[i]), Journal.f(r.b[i]) + Journal.star(r.p[i]), Journal.f(r.se[i], r.b[i]), "[" + Journal.f(r.ci[i][0], r.b[i]) + ", " + Journal.f(r.ci[i][1], r.b[i]) + "]", Journal.p(r.p[i])});
         P.add("Expected " + Journal.v(yn) + " and the effect of " + dv, T, "l", "r", "r", "r", "r", "r", "r"); P.grid("The equations", C);
@@ -225,17 +226,17 @@ public final class Switching {
         w = r.vec("attatu"); Journal.t(Q, "Same effect in both groups", "ATT = ATU", fmt("chi2(1) = %.3f", w[0]), w[2]);
         w = r.vec("instruments"); if (w != null) Journal.t(Q, "Instruments explain " + dv, "Instruments have no effect", fmt("chi2(%d) = %.3f", (int) w[1], w[0]), w[2]);
         P.add("Tests of the assumptions", Q, "l", "l", "r", "r");
-        if (ml) P.note("Log likelihood: " + fmt("%.3f", r.ll) + "."); P.note("Standard errors: " + r.get("vce") + ". Those of the effects are by the delta method.");
+        if (ml) P.note((wt == null ? "Log likelihood: " : "Log pseudolikelihood: ") + fmt("%.3f", r.ll) + "."); P.note("Standard errors: " + r.get("vce") + ". Those of the effects are by the delta method.");
         P.note("Standard errors in parentheses, 95% confidence intervals in brackets.", "ATT and ATU compare each group with itself in the other regime, and include the selection terms.");
         if ((int) r.get("kz") > 0) P.note("That the instruments do not affect " + Journal.v(yn) + " directly is an assumption that the model does not test."); for (String s : r.notes) P.note(s);
-        Study S = new Study("esr", P, r); S.score = r.phat; for (String s : new String[] {"y1", "y0", "gain"}) S.extra.put(s, r.get(s)); stats(S, new String[] {yn, dn}, y, d); statsX(S, xn, X); if (kz > 0) { double[][] W = Z; String[] za = q.has("znames") ? q.names("znames") : nms(q, "znames", kz, "z"); for (int j = 0; j < kz; j++) if (!Arrays.asList(xn).contains(za[j])) stats(S, new String[] {za[j]}, M.col(W, j)); }
+        Study S = new Study("esr", P, r); S.wt = wt; S.score = r.phat; for (String s : new String[] {"y1", "y0", "gain"}) S.extra.put(s, r.get(s)); stats(S, new String[] {yn, dn}, y, d); statsX(S, xn, X); if (kz > 0) { double[][] W = Z; String[] za = q.has("znames") ? q.names("znames") : nms(q, "znames", kz, "z"); for (int j = 0; j < kz; j++) if (!Arrays.asList(xn).contains(za[j])) stats(S, new String[] {za[j]}, M.col(W, j)); }
         graphs(S, r, d, E1, E0, yn, dv, a1, a0); return S;
     }
     private static Journal.Col part(String h, PResult r, int from, int len) {
         Journal.Col c = new Journal.Col(); c.h = h; for (int j = from; j < from + len; j++) { c.names.add(r.names[j].substring(r.names[j].indexOf(": ") + 2)); c.v.add(new double[] {r.b[j], r.se[j], r.ci[j][0], r.ci[j][1], r.p[j]}); } return c;
     }
-    private static double[][] density(double[] v, double lo, double hi) {
-        double[] g = M.linspace(lo, hi, 121); double s = M.stdev(v); double bw = Math.max(1.06 * s * Math.pow(v.length, -0.2), (hi - lo) / 200); return new double[][] {g, dens(g, v, M.ones(v.length), bw)};
+    private static double[][] density(double[] v, double[] w, double lo, double hi) {
+        double[] g = M.linspace(lo, hi, 121); double s = M.stdev(v); double bw = Math.max(1.06 * s * Math.pow(v.length, -0.2), (hi - lo) / 200); return new double[][] {g, dens(g, v, Wt.orOnes(w, v.length), bw)};
     }
     private static void graphs(Study S, PResult r, double[] d, double[] E1, double[] E0, String yn, String dv, int[] a1, int[] a0) {
         double[] at = {1, 2, 3}, b = Arrays.copyOf(r.b, 3), lo = new double[3], hi = new double[3]; for (int i = 0; i < 3; i++) { lo[i] = r.ci[i][0]; hi[i] = r.ci[i][1]; }
@@ -243,9 +244,9 @@ public final class Switching {
         // (b) each group in both regimes: the orange dot is regime 1, the blue one regime 0
         double[] x2 = {1, 2}; xr = new double[] {0.4, 2.6}; Fig c = new Fig("(b) Expected outcome of each group", "", Journal.v(yn)); c.seg(x2, E0, x2, E1, LIGHT, 2.5f); c.dots(x2, E1, ORANGE, 9); c.dots(x2, E0, BLUE, 9); yr = rng(E1, E0); sp = yr[1] - yr[0]; c.lim(xr, new double[] {yr[0] - 0.2 * sp, yr[1] + 0.1 * sp}).xlabels(x2, new String[] {dv + " = 1", dv + " = 0"});
         double[] g = r.vec("gain"), g1 = at(g, a1), g0 = at(g, a0); Fig e = new Fig("(c) Expected gain of each person", "Gain in " + Journal.v(yn), "Density");
-        double[] gr = rng(g); if (M.stdev(g1) > 1e-9 * Math.abs(M.mean(g1)) && M.stdev(g0) > 1e-9 * Math.abs(M.mean(g0))) { double[][] d1 = density(g1, gr[0], gr[1]), d0 = density(g0, gr[0], gr[1]); e.line(d1[0], d1[1], ORANGE, 1, 2.5f); e.line(d0[0], d0[1], BLUE, 1, 2f); e.lim(gr, new double[] {0, 1.12 * Math.max(M.max(d1[1]), M.max(d0[1]))}); }
+        double[] gr = rng(g); if (M.stdev(g1) > 1e-9 * Math.abs(M.mean(g1)) && M.stdev(g0) > 1e-9 * Math.abs(M.mean(g0))) { double[][] d1 = density(g1, Wt.at(S.wt, a1), gr[0], gr[1]), d0 = density(g0, Wt.at(S.wt, a0), gr[0], gr[1]); e.line(d1[0], d1[1], ORANGE, 1, 2.5f); e.line(d0[0], d0[1], BLUE, 1, 2f); e.lim(gr, new double[] {0, 1.12 * Math.max(M.max(d1[1]), M.max(d0[1]))}); }
         else { e.dots(new double[] {M.mean(g1)}, new double[] {1}, ORANGE, 9); e.dots(new double[] {M.mean(g0)}, new double[] {1}, BLUE, 9); e.lim(gr, new double[] {0, 2}); }
-        Fig f = new Fig("(d) Probability of " + dv + " = 1", "Probability", "Density"); double[][] p1 = density(at(r.phat, a1), 0, 1), p0 = density(at(r.phat, a0), 0, 1); f.line(p1[0], p1[1], ORANGE, 1, 2.5f); f.line(p0[0], p0[1], BLUE, 1, 2f); f.lim(new double[] {0, 1}, new double[] {0, 1.12 * Math.max(M.max(p1[1]), M.max(p0[1]))});
+        Fig f = new Fig("(d) Probability of " + dv + " = 1", "Probability", "Density"); double[][] p1 = density(at(r.phat, a1), Wt.at(S.wt, a1), 0, 1), p0 = density(at(r.phat, a0), Wt.at(S.wt, a0), 0, 1); f.line(p1[0], p1[1], ORANGE, 1, 2.5f); f.line(p0[0], p0[1], BLUE, 1, 2f); f.lim(new double[] {0, 1}, new double[] {0, 1.12 * Math.max(M.max(p1[1]), M.max(p0[1]))});
         S.figure = Fig.figure(S.journal.title, 2, 2, a, c, e, f).key("(b) outcome if " + dv + " = 1; (c), (d) group " + dv + " = 1", ORANGE, "solid", 2.5f).key("(b) outcome if " + dv + " = 0; (c), (d) group " + dv + " = 0", BLUE, "solid", 2f);
         S.caption = "(a) Average effects with 95% confidence intervals. (b) Expected " + Journal.v(yn) + " of each group in both regimes: orange if " + dv + " = 1, blue if " + dv + " = 0. (c) Expected gain of each person, by group (orange: " + dv + " = 1). (d) Probability of " + dv + " = 1 from the switch, by group.";
     }
